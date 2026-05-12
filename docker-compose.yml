@@ -1,0 +1,54 @@
+services:
+  postgres:
+    image: postgres:15
+    container_name: customer_postgres
+    ports:
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: customer_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d customer_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mock-server:
+    build:
+      context: ./mock-server
+      network: host
+    container_name: customer_mock_server
+    ports:
+      - "5000:5000"
+    environment:
+      API_KEY: ${API_KEY:-}
+      MAX_PAGE_LIMIT: ${MAX_PAGE_LIMIT:-100}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  pipeline-service:
+    build:
+      context: ./pipeline-service
+      network: host
+    container_name: customer_pipeline
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-server:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/customer_db
+      DESTINATION__POSTGRES__CREDENTIALS: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/customer_db
+      FLASK_BASE_URL: http://mock-server:5000
+      API_KEY: ${API_KEY:-}
+      MOCK_SERVER_API_KEY: ${API_KEY:-}
+      USE_DLT: "true"
+
+volumes:
+  postgres_data:
